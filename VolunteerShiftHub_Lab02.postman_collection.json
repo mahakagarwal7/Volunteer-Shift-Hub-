@@ -1,0 +1,296 @@
+{
+  "info": {
+    "name": "Volunteer Shift Hub - Lab 02",
+    "description": "Postman collection covering OrganizerProfile (/api/profiles) and VolunteerShift (/api/listings) CRUD, PUT vs PATCH explicit-null behavior, mixed-case exact tag search, owner lookups, and 400/404/409 error cases.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "profileId",
+      "value": "1"
+    },
+    {
+      "key": "secondProfileId",
+      "value": "2"
+    },
+    {
+      "key": "listingId",
+      "value": "1"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Organizer Profiles",
+      "item": [
+        {
+          "name": "Create River Cleanup Collective (201)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"River Cleanup Collective\",\n  \"email\": \"river-team@example.test\",\n  \"mission\": \"Organizes riverside cleanups\",\n  \"causes\": [\"environment\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Create Second Profile Without Shifts (201)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"City Canopy Trust\",\n  \"email\": \"canopy@example.test\",\n  \"mission\": \"Urban tree planting\",\n  \"causes\": [\"Environment\", \"environment\", \"trees\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "List All Profiles (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profiles"
+          }
+        },
+        {
+          "name": "Get Profile By ID (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}"
+          }
+        },
+        {
+          "name": "Search Profiles By Tag - Mixed Case (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profiles/search?tag=EnViRoNmEnT"
+          }
+        },
+        {
+          "name": "Search Profiles By Tag - Partial No Match (200 [])",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profiles/search?tag=env"
+          }
+        },
+        {
+          "name": "Replace Profile - PUT (200)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"River Cleanup Collective Updated\",\n  \"email\": \"river-team@example.test\",\n  \"mission\": \"Weekly riverside cleanups\",\n  \"causes\": [\"environment\", \"water\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Patch Profile - Explicit Null Preserves Fields (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": null,\n  \"mission\": \"Organizes riverside cleanups\",\n  \"causes\": null\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Volunteer Shifts",
+      "item": [
+        {
+          "name": "Create Riverside Sorting Shift (201)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Riverside sorting shift\",\n  \"description\": \"Saturday 09:00 at the east entrance\",\n  \"causeTags\": [\"cleanup\"],\n  \"ownerId\": {{profileId}}\n}"
+            }
+          }
+        },
+        {
+          "name": "List All Shifts (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings"
+          }
+        },
+        {
+          "name": "Get Shift By ID (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/{{listingId}}"
+          }
+        },
+        {
+          "name": "Search Shifts By Tag - Mixed Case (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/search?tag=CLEANUP"
+          }
+        },
+        {
+          "name": "Search Shifts By Tag - No Match (200 [])",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/search?tag=nomatch"
+          }
+        },
+        {
+          "name": "List Shifts By Existing Owner With Shifts (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/by-owner/{{profileId}}"
+          }
+        },
+        {
+          "name": "List Shifts By Existing Owner Without Shifts (200 [])",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/by-owner/{{secondProfileId}}"
+          }
+        },
+        {
+          "name": "Replace Shift - PUT (200)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Riverside sorting shift v2\",\n  \"description\": \"Saturday 09:30 at the east entrance\",\n  \"causeTags\": [\"cleanup\", \"river\"],\n  \"ownerId\": {{profileId}}\n}"
+            }
+          }
+        },
+        {
+          "name": "Patch Shift - Explicit Null Preserves Fields (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Riverside sorting shift\",\n  \"description\": null,\n  \"causeTags\": null,\n  \"ownerId\": null\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Error Cases",
+      "item": [
+        {
+          "name": "Duplicate Email - POST (409)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Duplicate Org\",\n  \"email\": \"RIVER-TEAM@example.test\",\n  \"mission\": \"Duplicate check\",\n  \"causes\": [\"env\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Conflicting Email - PUT (409)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles/{{secondProfileId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"City Canopy Trust\",\n  \"email\": \"river-team@example.test\",\n  \"mission\": \"Urban tree planting\",\n  \"causes\": [\"trees\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Invalid Email - POST (400)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Bad Email Org\",\n  \"email\": \"not-an-email\",\n  \"mission\": \"Invalid input check\",\n  \"causes\": [\"env\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Blank Name - POST (400)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"   \",\n  \"email\": \"blank@example.test\",\n  \"mission\": \"Invalid input check\",\n  \"causes\": [\"env\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Blank Tag Search - GET (400)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profiles/search?tag=%20%20"
+          }
+        },
+        {
+          "name": "Null Owner On Shift Create - POST (400)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Orphan shift\",\n  \"description\": \"Missing ownerId\",\n  \"causeTags\": [\"cleanup\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Unknown Owner On Shift Create - POST (404)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Orphan shift\",\n  \"description\": \"Unknown owner\",\n  \"causeTags\": [\"cleanup\"],\n  \"ownerId\": 9999\n}"
+            }
+          }
+        },
+        {
+          "name": "Unknown Owner Lookup - GET (404)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/by-owner/9999"
+          }
+        },
+        {
+          "name": "Missing Profile - GET (404)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profiles/9999"
+          }
+        },
+        {
+          "name": "Missing Shift - GET (404)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/9999"
+          }
+        }
+      ]
+    }
+  ]
+}
