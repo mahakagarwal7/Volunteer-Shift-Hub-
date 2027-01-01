@@ -1,13 +1,15 @@
 package edu.sst.volunteershifthub;
 
 import edu.sst.volunteershifthub.dto.VolunteerShiftCreateRequest;
+import edu.sst.volunteershifthub.dto.VolunteerShiftPageResponse;
 import edu.sst.volunteershifthub.dto.VolunteerShiftPatchRequest;
 import edu.sst.volunteershifthub.dto.VolunteerShiftReplaceRequest;
 import edu.sst.volunteershifthub.dto.VolunteerShiftResponse;
 import edu.sst.volunteershifthub.entity.OrganizerProfile;
 import edu.sst.volunteershifthub.entity.VolunteerShift;
-import edu.sst.volunteershifthub.exception.BadRequestException;
-import edu.sst.volunteershifthub.exception.ResourceNotFoundException;
+import edu.sst.volunteershifthub.exception.InvalidRequestException;
+import edu.sst.volunteershifthub.exception.OrganizerProfileNotFoundException;
+import edu.sst.volunteershifthub.exception.VolunteerShiftNotFoundException;
 import edu.sst.volunteershifthub.repository.OrganizerProfileRepository;
 import edu.sst.volunteershifthub.repository.VolunteerShiftRepository;
 import edu.sst.volunteershifthub.service.impl.VolunteerShiftServiceImpl;
@@ -17,14 +19,22 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -88,13 +98,38 @@ class VolunteerShiftServiceImplTest {
     }
 
     @Test
-    void createRejectsMissingOwnerIdOrUnknownOwner() {
-        assertThrows(BadRequestException.class, () -> service.create(
-                new VolunteerShiftCreateRequest("Title", "Desc", List.of("cleanup"), null)));
+    void createRejectsInvalidOrUnknownOwnerId() {
+        assertThrows(InvalidRequestException.class, () -> service.create(
+                new VolunteerShiftCreateRequest("Title", "Valid description", List.of("cleanup"), null)));
+        assertThrows(InvalidRequestException.class, () -> service.create(
+                new VolunteerShiftCreateRequest("Title", "Valid description", List.of("cleanup"), 0L)));
 
         when(organizerProfileRepository.findById(99L)).thenReturn(Optional.empty());
-        assertThrows(ResourceNotFoundException.class, () -> service.create(
-                new VolunteerShiftCreateRequest("Title", "Desc", List.of("cleanup"), 99L)));
+        assertThrows(OrganizerProfileNotFoundException.class, () -> service.create(
+                new VolunteerShiftCreateRequest("Title", "Valid description", List.of("cleanup"), 99L)));
+    }
+
+    @Test
+    void findAllReturnsPaginatedResultsSortedByIdAsc() {
+        Pageable expectedPageable = PageRequest.of(1, 1, Sort.by(Sort.Direction.ASC, "id"));
+        when(volunteerShiftRepository.findAll(expectedPageable))
+                .thenReturn(new PageImpl<>(List.of(shift), expectedPageable, 2));
+
+        VolunteerShiftPageResponse res = service.findAll(1, 1);
+
+        assertEquals(1, res.getContent().size());
+        assertEquals(1, res.getPage());
+        assertEquals(1, res.getSize());
+        assertEquals(2L, res.getTotalElements());
+        assertEquals(2, res.getTotalPages());
+        assertFalse(res.getFirst());
+        assertTrue(res.getLast());
+    }
+
+    @Test
+    void findByIdThrowsSpecificNotFound() {
+        when(volunteerShiftRepository.findById(999L)).thenReturn(Optional.empty());
+        assertThrows(VolunteerShiftNotFoundException.class, () -> service.findById(999L));
     }
 
     @Test
@@ -120,13 +155,9 @@ class VolunteerShiftServiceImplTest {
     }
 
     @Test
-    void patchUpdatesOnlySuppliedFields() {
-        VolunteerShiftPatchRequest req = new VolunteerShiftPatchRequest(
-                "Updated title",
-                null,
-                null,
-                null
-        );
+    void patchUpdatesOnlyPresentFieldsAndRejectsExplicitNull() {
+        VolunteerShiftPatchRequest req = new VolunteerShiftPatchRequest();
+        req.setTitle("Updated title");
         when(volunteerShiftRepository.findById(10L)).thenReturn(Optional.of(shift));
         when(volunteerShiftRepository.save(any(VolunteerShift.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
@@ -138,42 +169,58 @@ class VolunteerShiftServiceImplTest {
         assertEquals("Saturday 09:00 at the east entrance", res.getDescription());
         assertEquals(List.of("cleanup"), res.getCauseTags());
         assertEquals(1L, res.getOwnerId());
+
+        VolunteerShiftPatchRequest nullOwner = new VolunteerShiftPatchRequest();
+        nullOwner.setOwnerId(null);
+        assertThrows(InvalidRequestException.class, () -> service.patch(10L, nullOwner));
     }
 
     @Test
-    void findByOwnerIdChecksOwnerExistsFirst() {
+    void findByOwnerIdChecksOwnerExistsFirstAndPaginates() {
+        Pageable expectedPageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "id"));
         when(organizerProfileRepository.existsById(99L)).thenReturn(false);
-        assertThrows(ResourceNotFoundException.class, () -> service.findByOwnerId(99L));
+        assertThrows(OrganizerProfileNotFoundException.class, () -> service.findByOwnerId(99L, 0, 10));
 
         when(organizerProfileRepository.existsById(1L)).thenReturn(true);
-        when(volunteerShiftRepository.findByOwner_Id(1L)).thenReturn(List.of(shift));
-        List<VolunteerShiftResponse> res = service.findByOwnerId(1L);
-        assertEquals(1, res.size());
-        assertEquals(10L, res.get(0).getId());
+        when(volunteerShiftRepository.findByOwner_Id(1L, expectedPageable))
+                .thenReturn(new PageImpl<>(List.of(shift), expectedPageable, 1));
+        VolunteerShiftPageResponse res = service.findByOwnerId(1L, 0, 10);
+        assertEquals(1, res.getContent().size());
+        assertEquals(10L, res.getContent().get(0).getId());
+        assertEquals(1L, res.getTotalElements());
     }
 
     @Test
-    void findByOwnerIdReturnsEmptyListForOwnerWithoutShifts() {
+    void findByOwnerIdReturnsEmptyPageForOwnerWithoutShifts() {
+        Pageable expectedPageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "id"));
         when(organizerProfileRepository.existsById(2L)).thenReturn(true);
-        when(volunteerShiftRepository.findByOwner_Id(2L)).thenReturn(List.of());
+        when(volunteerShiftRepository.findByOwner_Id(2L, expectedPageable))
+                .thenReturn(Page.empty(expectedPageable));
 
-        List<VolunteerShiftResponse> res = service.findByOwnerId(2L);
-        assertEquals(List.of(), res);
+        VolunteerShiftPageResponse res = service.findByOwnerId(2L, 0, 10);
+        assertEquals(List.of(), res.getContent());
+        assertEquals(0L, res.getTotalElements());
+        assertEquals(0, res.getTotalPages());
+        assertTrue(res.getFirst());
+        assertTrue(res.getLast());
     }
 
     @Test
-    void searchByTagTrimsAndDelegates() {
-        when(volunteerShiftRepository.findDistinctByTag("ClEaNuP")).thenReturn(List.of(shift));
+    void searchByTagTrimsAndDelegatesWithPagination() {
+        Pageable expectedPageable = PageRequest.of(0, 5, Sort.by(Sort.Direction.ASC, "id"));
+        when(volunteerShiftRepository.findDistinctByTag(eq("ClEaNuP"), eq(expectedPageable)))
+                .thenReturn(new PageImpl<>(List.of(shift), expectedPageable, 1));
 
-        List<VolunteerShiftResponse> res = service.searchByTag(" ClEaNuP ");
+        VolunteerShiftPageResponse res = service.searchByTag(" ClEaNuP ", 0, 5);
 
-        assertEquals(1, res.size());
-        assertEquals("Riverside sorting shift", res.get(0).getTitle());
-        verify(volunteerShiftRepository).findDistinctByTag("ClEaNuP");
+        assertEquals(1, res.getContent().size());
+        assertEquals("Riverside sorting shift", res.getContent().get(0).getTitle());
+        verify(volunteerShiftRepository).findDistinctByTag("ClEaNuP", expectedPageable);
     }
 
     @Test
-    void searchByTagRejectsBlank() {
-        assertThrows(BadRequestException.class, () -> service.searchByTag(""));
+    void searchByTagRejectsBlankAndTooLong() {
+        assertThrows(InvalidRequestException.class, () -> service.searchByTag("", 0, 10));
+        assertThrows(InvalidRequestException.class, () -> service.searchByTag("z".repeat(41), 0, 10));
     }
 }
