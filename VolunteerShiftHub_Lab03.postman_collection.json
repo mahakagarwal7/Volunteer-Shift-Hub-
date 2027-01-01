@@ -1,0 +1,305 @@
+{
+  "info": {
+    "name": "Volunteer Shift Hub - Lab 03",
+    "description": "Postman collection covering Lab 03 validation, pagination, strict PATCH semantics, custom exceptions, and centralized ErrorResponse handling for OrganizerProfile (/api/profiles) and VolunteerShift (/api/listings).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "profileId", "value": "1" },
+    { "key": "secondProfileId", "value": "2" },
+    { "key": "listingId", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "1. Organizer Profiles",
+      "item": [
+        {
+          "name": "Create River Cleanup Collective (201)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"River Cleanup Collective\",\n  \"email\": \"river-team@example.test\",\n  \"mission\": \"Organizes riverside cleanups\",\n  \"causes\": [\"cleanup\", \"environment\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Create City Canopy Trust (201)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"City Canopy Trust\",\n  \"email\": \"canopy@example.test\",\n  \"mission\": \"Urban tree planting drives\",\n  \"causes\": [\"Environment\", \"environment\", \"trees\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "List Profiles Paginated (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profiles?page=0&size=2"
+          }
+        },
+        {
+          "name": "List Profiles Out-of-Range Page (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profiles?page=5&size=2"
+          }
+        },
+        {
+          "name": "Get Profile By ID (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}"
+          }
+        },
+        {
+          "name": "Search Profiles By Tag - cleanup (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profiles/search?tag=cleanup&page=0&size=10"
+          }
+        },
+        {
+          "name": "Search Profiles By Tag - No Match (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profiles/search?tag=nomatch&page=0&size=10"
+          }
+        },
+        {
+          "name": "Replace Profile - PUT (200)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"River Cleanup Collective Updated\",\n  \"email\": \"river-team@example.test\",\n  \"mission\": \"Weekly riverside cleanups\",\n  \"causes\": [\"cleanup\", \"water\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Patch Profile - Empty Body No-Op (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}",
+            "body": { "mode": "raw", "raw": "{}" }
+          }
+        },
+        {
+          "name": "Patch Profile - Clear Causes (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}",
+            "body": { "mode": "raw", "raw": "{\n  \"causes\": []\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Volunteer Shifts",
+      "item": [
+        {
+          "name": "Create Riverside Sorting Shift (201)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Riverside sorting shift\",\n  \"description\": \"Saturday 09:00 at the east entrance\",\n  \"causeTags\": [\"cleanup\"],\n  \"ownerId\": {{profileId}}\n}"
+            }
+          }
+        },
+        {
+          "name": "List Shifts Paginated (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings?page=0&size=2"
+          }
+        },
+        {
+          "name": "Get Shift By ID (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/{{listingId}}"
+          }
+        },
+        {
+          "name": "Search Shifts By Tag - CLEANUP (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/search?tag=CLEANUP&page=0&size=10"
+          }
+        },
+        {
+          "name": "List Shifts By Owner With Shifts (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/by-owner/{{profileId}}?page=0&size=10"
+          }
+        },
+        {
+          "name": "List Shifts By Owner Without Shifts (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/by-owner/{{secondProfileId}}?page=0&size=10"
+          }
+        },
+        {
+          "name": "Replace Shift - PUT (200)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Riverside sorting shift v2\",\n  \"description\": \"Saturday 09:30 at the east entrance\",\n  \"causeTags\": [\"cleanup\", \"river\"],\n  \"ownerId\": {{profileId}}\n}"
+            }
+          }
+        },
+        {
+          "name": "Patch Shift - Clear Tags (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}",
+            "body": { "mode": "raw", "raw": "{\n  \"causeTags\": []\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Validation & Error Handling",
+      "item": [
+        {
+          "name": "Invalid Profile POST - Trimmed Bounds (400)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"  A  \",\n  \"email\": \"not-an-email\",\n  \"mission\": \"  hi  \",\n  \"causes\": [\"   \"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Profile PATCH - Explicit Null Rejected (400)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": null,\n  \"causes\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "Shift PATCH - Explicit Null Rejected (400)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ownerId\": null,\n  \"causeTags\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "Shift POST - Float Owner ID (400)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Valid shift\",\n  \"description\": \"Valid meeting details\",\n  \"causeTags\": [\"cleanup\"],\n  \"ownerId\": 1.5\n}"
+            }
+          }
+        },
+        {
+          "name": "Malformed JSON Body (400)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": { "mode": "raw", "raw": "{bad-json" }
+          }
+        },
+        {
+          "name": "Invalid Profile ID - Zero (400)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles/0" }
+        },
+        {
+          "name": "Invalid Profile ID - Non-Numeric (400)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles/abc" }
+        },
+        {
+          "name": "Invalid Paging - Negative Page (400)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles?page=-1&size=10" }
+        },
+        {
+          "name": "Invalid Paging - Size Over 100 (400)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/listings?page=0&size=101" }
+        },
+        {
+          "name": "Missing Tag Query Param (400)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles/search" }
+        },
+        {
+          "name": "Blank Tag Query Param (400)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles/search?tag=%20%20" }
+        },
+        {
+          "name": "Duplicate Email - POST (409)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Duplicate Org\",\n  \"email\": \"RIVER-TEAM@example.test\",\n  \"mission\": \"Duplicate email check\",\n  \"causes\": []\n}"
+            }
+          }
+        },
+        {
+          "name": "Unknown Owner Lookup (404)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/listings/by-owner/9999" }
+        },
+        {
+          "name": "Missing Profile (404)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles/9999" }
+        },
+        {
+          "name": "Missing Shift (404)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/listings/9999" }
+        },
+        {
+          "name": "Method Not Allowed (405)",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/profiles/1" }
+        },
+        {
+          "name": "Unsupported Media Type (415)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "text/plain" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": { "mode": "raw", "raw": "hello" }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,25 +1,19 @@
 # Volunteer Shift Hub
 
-Spring Boot REST API for **Volunteer Shift Hub** (`edu.sst.volunteershifthub`), implementing **Lab 02**: two persisted modules (`OrganizerProfile` and `VolunteerShift`) with DTO-based CRUD, case-insensitive exact tag search, owner-based lookup, and PostgreSQL persistence.
+Spring Boot REST API for **Volunteer Shift Hub** (`edu.sst.volunteershifthub`), implementing **Lab 03** (extending Lab 02): two persisted modules (`OrganizerProfile` and `VolunteerShift`) with Jakarta Bean Validation, database-level pagination, custom exceptions, centralized `@RestControllerAdvice` error handling, and PostgreSQL persistence.
 
-## Scope
+## Lab 03 Scope
 
-Implemented in Lab 02:
-- `OrganizerProfile` module (`/api/profiles`): create, list, get by ID, full replace (`PUT`), partial update (`PATCH`), exact case-insensitive tag search.
-- `VolunteerShift` module (`/api/listings`): create, list, get by ID, full replace (`PUT`), partial update (`PATCH`), exact case-insensitive tag search, list by owner.
-- Separate `CreateRequest`, `ReplaceRequest`, `PatchRequest`, and `Response` DTOs in `edu.sst.volunteershifthub.dto`.
-- JPA entities with `@ManyToOne` ownership relationship and `@ElementCollection` tag tables persisted in PostgreSQL.
-- HTTP status codes via `@ResponseStatus` exceptions (`201`, `200`, `400`, `404`, `409`).
-
-Intentionally out of scope for Lab 02 (later labs / final project brief):
-- Authentication / JWT and role-based access control
-- Pagination
-- Global error handler (`@RestControllerAdvice`)
-- Event publishing workflow, shift capacity enforcement, volunteer sign-ups, cancellations, and notifications
+- **Request validation (`spring-boot-starter-validation`)** on `CreateRequest`, `ReplaceRequest`, and `PatchRequest` DTOs, nested tag elements, path variables, and query parameters.
+- **Strict PATCH semantics**: omitted fields remain unchanged, `{}` is a valid no-op, `[]` clears tags, and explicit `null` on required fields (`name`, `email`, `mission`, `causes`, `title`, `description`, `causeTags`, `ownerId`) returns `400 Bad Request`.
+- **Database pagination** across all five collection endpoints (`page` default `0`, `>= 0`; `size` default `10`, `1..100`), sorted consistently by generated `id` ascending, including accurate distinct counts for tag searches.
+- **Custom exceptions** (`OrganizerProfileNotFoundException`, `VolunteerShiftNotFoundException`, `DuplicateOrganizerProfileEmailException`, `InvalidRequestException`).
+- **Centralized error handling** (`GlobalExceptionHandler` with `@RestControllerAdvice`) returning a consistent `ErrorResponse` JSON body (`status`, `message`, `path`, `errors`), preserving framework HTTP errors (`404`, `405`, `406`, `415`), and returning a safe `500` (`"Internal server error"`, `errors: {}`) from `catchAll` while logging the cause server-side.
+- **Jackson 3 strict numeric parsing**: `spring.jackson.deserialization.accept-float-as-int=false` rejects non-integer floats such as `1.5` for `ownerId`.
 
 ## Tech Stack
 - Java 17
-- Spring Boot 4.1.2 (Web MVC, Spring Data JPA)
+- Spring Boot 4.1.2 (Web MVC, Spring Data JPA, Validation, Jackson 3)
 - PostgreSQL 16
 - Maven Wrapper (`./mvnw`)
 
@@ -37,9 +31,9 @@ Default configuration in [application.properties](src/main/resources/application
 - `SPRING_DATASOURCE_USERNAME` (default: `vsh_user`)
 - `SPRING_DATASOURCE_PASSWORD` (default: empty)
 - `spring.jpa.hibernate.ddl-auto=update`
+- `spring.jackson.deserialization.accept-float-as-int=false`
 
 ### 3. Run the application
-With environment variables:
 ```bash
 export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/volunteershifthub
 export SPRING_DATASOURCE_USERNAME=vsh_user
@@ -53,42 +47,81 @@ Or using the gitignored `local` profile (`src/main/resources/application-local.p
 ```
 
 ### 4. Run tests
+Unit and MockMvc tests (no DB required):
 ```bash
-./mvnw test -Dspring.profiles.active=local
+./mvnw test -Dtest=OrganizerProfileServiceImplTest,VolunteerShiftServiceImplTest,ApiValidationAndErrorHandlingTest
 ```
 
-## Database Schema
-- `organizer_profiles` (`id` PK identity, `name` NOT NULL, `email` NOT NULL UNIQUE, `mission` NOT NULL)
-- `organizer_profile_causes` (`organizer_id` FK -> `organizer_profiles.id`, `cause`)
-- `volunteer_shifts` (`id` PK identity, `title` NOT NULL, `description` NOT NULL, `owner_id` NOT NULL FK -> `organizer_profiles.id`)
-- `volunteer_shift_tags` (`shift_id` FK -> `volunteer_shifts.id`, `tag`)
+Full test suite (includes Spring Boot context startup against PostgreSQL):
+```bash
+SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/volunteershifthub \
+SPRING_DATASOURCE_USERNAME=vsh_user \
+SPRING_DATASOURCE_PASSWORD=<your-local-password> \
+./mvnw test
+```
 
-## DTO & Design Decisions
+## Validation Rules
 
-### Separate DTOs per operation
-Entities (`OrganizerProfile`, `VolunteerShift`) remain strictly inside the persistence and service layers. Controllers only accept request DTOs and return response DTOs:
+| Field | Rule |
+|---|---|
+| `name` (profile) / `title` (listing) | Required, nonblank, 2 to 100 characters after trimming |
+| `email` (profile) | Required, valid email format, at most 254 characters after trimming |
+| `mission` (profile) / `description` (listing) | Required, nonblank, 5 to 1000 characters after trimming |
+| `causes` (profile) / `causeTags` (listing) | Array required on create/replace, 0 to 10 tags, each nonblank and 1 to 40 characters after trimming |
+| `ownerId` (listing) | Required on create/replace, positive integer |
+| `id` / `ownerId` path variables | Positive integer |
+| `tag` query parameter | Required, nonblank, 1 to 40 characters after trimming |
+| `page` / `size` query parameters | `page` default `0` (`>= 0`), `size` default `10` (`1..100`) |
 
-| Module | DTOs | Fields |
+Custom Jakarta Bean Validation constraints in `edu.sst.volunteershifthub.validation`:
+- `@TrimmedSize`: validates length after trimming (accepts padded valid values, rejects padded short/long values).
+- `@TrimmedEmail`: validates email format and max length after trimming.
+- `@ValidOrganizerProfilePatch` / `@ValidVolunteerShiftPatch`: reject explicit `null` for tracked presence fields using `@JsonCreator` on the no-arg constructor and `@JsonSetter(nulls = Nulls.SET)` on each setter (needed in Jackson 3 so explicit `null` invokes the setter while omitted keys do not).
+
+## Pagination Response Shape
+
+Both `OrganizerProfilePageResponse` and `VolunteerShiftPageResponse` return:
+```json
+{
+  "content": [],
+  "page": 0,
+  "size": 10,
+  "totalElements": 0,
+  "totalPages": 0,
+  "first": true,
+  "last": true
+}
+```
+- Sorted consistently by generated `id` ascending.
+- Out-of-range pages return `200 OK` with `content: []` and accurate `totalElements`/`totalPages`.
+- When there are no matching records, `totalElements` is `0`, `totalPages` is `0`, and both `first` and `last` are `true`.
+- Tag searches use explicit `COUNT(DISTINCT ...)` JPQL count queries for accurate totals.
+
+## Error Response & Exception Mapping
+
+All errors return `ErrorResponse`:
+```json
+{
+  "status": 400,
+  "message": "Validation failed",
+  "path": "/api/profiles",
+  "errors": {
+    "name": "must be between 2 and 100 characters after trimming"
+  }
+}
+```
+
+| Exception | Handler Method | HTTP Status |
 |---|---|---|
-| `OrganizerProfile` | `OrganizerProfileCreateRequest`, `OrganizerProfileReplaceRequest`, `OrganizerProfilePatchRequest` | `name`, `email`, `mission`, `causes` |
-| `OrganizerProfile` | `OrganizerProfileResponse` | `id`, `name`, `email`, `mission`, `causes` |
-| `VolunteerShift` | `VolunteerShiftCreateRequest`, `VolunteerShiftReplaceRequest`, `VolunteerShiftPatchRequest` | `title`, `description`, `causeTags`, `ownerId` |
-| `VolunteerShift` | `VolunteerShiftResponse` | `id`, `title`, `description`, `causeTags`, `ownerId` |
-
-### `PUT` vs `PATCH` and explicit `null` handling
-- **`PUT` (replace):** Supplies the full editable state. Required fields (`name`, `email`, `mission` for profiles; `title`, `description`, `ownerId` for shifts) must be present and valid. `causes` / `causeTags` omitted or `null` becomes an empty list `[]`. The generated `id` is always preserved.
-- **`PATCH` (partial update):** Uses standard nullable Java fields (without a tri-state wrapper such as `JsonNullable`). Therefore, **omitted fields and explicit `null` values are treated identically as "leave existing value unchanged"**.
-  - Supplying a non-null blank string (e.g., `""` or `"   "`), invalid email, or tag list containing `null`/blank entries returns `400 Bad Request`.
-  - Supplying an explicit empty list `[]` for `causes` or `causeTags` clears the stored tags.
-  - Supplying a non-null `ownerId` on shift patch verifies the target organizer exists (`404` if missing) and updates ownership; `null` keeps the existing owner.
-
-### Validation, normalization, and status codes
-- Text fields are trimmed and checked for non-blank and max length (`255` for `name`/`email`/`title`/tags, `1000` for `mission`/`description`).
-- Email format is validated (`400` if invalid) and uniqueness is checked case-insensitively via `findByEmailIgnoreCase` (`409` on conflict, allowing a profile to keep its own email on `PUT`/`PATCH`). `DataIntegrityViolationException` on `saveAndFlush` is also mapped to `409`.
-- Tags in `causes` and `causeTags` are trimmed and deduplicated case-insensitively while preserving first-seen casing.
-- Tag search (`findDistinctByTag`) uses bound JPQL parameters with `LOWER(...) = LOWER(:tag)` and `SELECT DISTINCT`, matching complete tags case-insensitively and returning each record once.
-- Owner lookup (`GET /api/listings/by-owner/{ownerId}`) checks `existsById(ownerId)` first and returns `404` for an unknown owner, or `200 []` for an existing owner with no shifts.
-- Status codes are produced with `@ResponseStatus` exceptions (`BadRequestException` -> `400`, `ResourceNotFoundException` -> `404`, `DuplicateResourceException` -> `409`) without adding a global error handler.
+| `OrganizerProfileNotFoundException` | `handleOrganizerProfileNotFound` | `404` |
+| `VolunteerShiftNotFoundException` | `handleVolunteerShiftNotFound` | `404` |
+| `DuplicateOrganizerProfileEmailException` | `handleDuplicateOrganizerProfileEmail` | `409` |
+| `InvalidRequestException` | `handleInvalidRequest` | `400` |
+| `MethodArgumentNotValidException` | `handleBodyValidation` | `400` |
+| `ConstraintViolationException`, `HandlerMethodValidationException` | `handleParameterValidation` | `400` |
+| `HttpMessageNotReadableException`, `MethodArgumentTypeMismatchException`, `MissingServletRequestParameterException`, `MissingPathVariableException`, `ServletRequestBindingException` | `handleMalformedRequest` | `400` |
+| `HttpRequestMethodNotSupportedException` / `HttpMediaTypeNotSupportedException` / `HttpMediaTypeNotAcceptableException` / `NoResourceFoundException` | framework HTTP handlers | `405` / `415` / `406` / `404` |
+| `Exception` | `catchAll` | `500` (`"Internal server error"`, `errors: {}`) |
 
 ## API Endpoints
 
@@ -97,108 +130,32 @@ Entities (`OrganizerProfile`, `VolunteerShift`) remain strictly inside the persi
 | Method | Path | Method Name | Success | Description |
 |---|---|---|---|---|
 | `POST` | `/api/profiles` | `create` | `201` | Create organizer profile |
-| `GET` | `/api/profiles` | `findAll` | `200` | List all organizer profiles |
+| `GET` | `/api/profiles?page=0&size=10` | `findAll` | `200` | Paginated organizer profiles |
 | `GET` | `/api/profiles/{id}` | `findById` | `200` | Get organizer profile by ID |
 | `PUT` | `/api/profiles/{id}` | `replace` | `200` | Replace full editable state |
-| `PATCH` | `/api/profiles/{id}` | `patch` | `200` | Partially update supplied fields |
-| `GET` | `/api/profiles/search?tag=...` | `searchByTag` | `200` | Exact case-insensitive tag search |
+| `PATCH` | `/api/profiles/{id}` | `patch` | `200` | Partial update (rejects explicit `null`) |
+| `GET` | `/api/profiles/search?tag=...&page=0&size=10` | `searchByTag` | `200` | Paginated exact case-insensitive tag search |
 
 ### Volunteer Shifts (`/api/listings`)
 
 | Method | Path | Method Name | Success | Description |
 |---|---|---|---|---|
 | `POST` | `/api/listings` | `create` | `201` | Create volunteer shift listing |
-| `GET` | `/api/listings` | `findAll` | `200` | List all volunteer shifts |
+| `GET` | `/api/listings?page=0&size=10` | `findAll` | `200` | Paginated volunteer shifts |
 | `GET` | `/api/listings/{id}` | `findById` | `200` | Get volunteer shift by ID |
 | `PUT` | `/api/listings/{id}` | `replace` | `200` | Replace full editable state |
-| `PATCH` | `/api/listings/{id}` | `patch` | `200` | Partially update supplied fields |
-| `GET` | `/api/listings/search?tag=...` | `searchByTag` | `200` | Exact case-insensitive tag search |
-| `GET` | `/api/listings/by-owner/{ownerId}` | `findByOwnerId` | `200` | List shifts belonging to an owner |
-
-### Sample Walkthrough (`curl`)
-
-Create organizer profile:
-```bash
-curl -i -X POST http://localhost:8080/api/profiles \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "River Cleanup Collective",
-    "email": "river-team@example.test",
-    "mission": "Organizes riverside cleanups",
-    "causes": ["environment"]
-  }'
-```
-Response (`201 Created`):
-```json
-{
-  "id": 1,
-  "name": "River Cleanup Collective",
-  "email": "river-team@example.test",
-  "mission": "Organizes riverside cleanups",
-  "causes": ["environment"]
-}
-```
-
-Create volunteer shift listing:
-```bash
-curl -i -X POST http://localhost:8080/api/listings \
-  -H "Content-Type: application/json" \
-  -d '{
-    "title": "Riverside sorting shift",
-    "description": "Saturday 09:00 at the east entrance",
-    "causeTags": ["cleanup"],
-    "ownerId": 1
-  }'
-```
-Response (`201 Created`):
-```json
-{
-  "id": 1,
-  "title": "Riverside sorting shift",
-  "description": "Saturday 09:00 at the east entrance",
-  "causeTags": ["cleanup"],
-  "ownerId": 1
-}
-```
-
-Search by tag (mixed case) and list by owner:
-```bash
-curl "http://localhost:8080/api/profiles/search?tag=EnViRoNmEnT"
-curl "http://localhost:8080/api/listings/search?tag=CLEANUP"
-curl "http://localhost:8080/api/listings/by-owner/1"
-```
+| `PATCH` | `/api/listings/{id}` | `patch` | `200` | Partial update (rejects explicit `null`) |
+| `GET` | `/api/listings/search?tag=...&page=0&size=10` | `searchByTag` | `200` | Paginated exact case-insensitive tag search |
+| `GET` | `/api/listings/by-owner/{ownerId}?page=0&size=10` | `findByOwnerId` | `200` | Paginated shifts for an existing owner (`404` if owner missing) |
 
 ## Verification Results
 
-### Automated tests
-`./mvnw test -Dspring.profiles.active=local` — **19 tests run, 0 failures, 0 errors, 0 skipped**:
-- `OrganizerProfileServiceImplTest` (10 tests): normalization/deduplication, duplicate email `409`, invalid input `400`, missing ID `404`, `PUT` preserves ID & allows same record email, `PUT` rejects conflicting email, `PATCH` preserves null/omitted fields, `PATCH` empty list clears causes, tag search trim & blank rejection.
-- `VolunteerShiftServiceImplTest` (8 tests): create & owner linking, missing/unknown owner handling, `PUT` preserves ID & reassigns owner, `PATCH` preserves null/omitted fields, `findByOwnerId` checks owner existence & empty list, tag search trim & blank rejection.
-- `VolunteerShiftHubApplicationTests` (1 test): full Spring Boot context & Hibernate JPA startup against PostgreSQL 16.
-
-### Live API & restart persistence checks
-Verified against the packaged JAR running on `http://localhost:8080` with PostgreSQL 16 (`--spring.profiles.active=local`):
-
-| Check | Expected | Result |
-|---|---|---|
-| `POST /api/profiles` (River Cleanup Collective) | `201` | Pass (`id: 1`) |
-| `POST /api/profiles` (City Canopy Trust with duplicate-case tags) | `201` | Pass (`id: 2`, tags deduplicated to `["Environment", "trees"]`) |
-| `POST /api/listings` (Riverside sorting shift under owner `1`) | `201` | Pass (`id: 1`, `ownerId: 1`) |
-| `GET /api/profiles`, `GET /api/profiles/1`, `GET /api/listings`, `GET /api/listings/1` | `200` | Pass (DTO fields returned) |
-| `GET /api/profiles/search?tag=EnViRoNmEnT` | `200` | Pass (2 profiles, each returned once) |
-| `GET /api/profiles/search?tag=env` (partial tag) | `200 []` | Pass |
-| `GET /api/listings/search?tag=CLEANUP` | `200` | Pass (1 shift) |
-| `GET /api/listings/search?tag=nomatch` | `200 []` | Pass |
-| `GET /api/listings/by-owner/1` (existing with shift) | `200` | Pass (1 shift) |
-| `GET /api/listings/by-owner/2` (existing without shifts) | `200 []` | Pass |
-| `GET /api/listings/by-owner/9999` (unknown owner) | `404` | Pass |
-| `PUT /api/profiles/1` & `PUT /api/listings/1` | `200` | Pass (full state replaced, IDs preserved) |
-| `PATCH /api/profiles/1` (`mission` updated, `name: null`, `causes: null`) | `200` | Pass (`name` and `causes` preserved) |
-| `PATCH /api/listings/1` (`title` updated, `description: null`, `causeTags: null`, `ownerId: null`) | `200` | Pass (other fields preserved) |
-| Duplicate email (mixed case) on `POST`, `PUT`, `PATCH` | `409` | Pass |
-| Invalid email, blank name, blank cause tag, blank/missing search `tag`, null `ownerId` | `400` | Pass |
-| Missing profile/shift ID and unknown `ownerId` on create/read/update | `404` | Pass |
-| Stop server, restart JAR, re-query profiles, listing, by-owner, tag search | `200` | Pass (all records persisted in PostgreSQL) |
+- **Automated tests (`./mvnw package` with PostgreSQL 16)**: **35 tests run, 0 failures, 0 errors, 0 skipped**.
+  - `OrganizerProfileServiceImplTest` (15 tests)
+  - `VolunteerShiftServiceImplTest` (10 tests)
+  - `ApiValidationAndErrorHandlingTest` (9 MockMvc tests covering DTO validation, trimmed bounds, explicit-null PATCH rejection, empty `{}` PATCH no-op, `[]` clearing tags, path/query validation, malformed JSON & float-as-int, domain/framework error codes, and simulated unexpected `Exception` -> safe `500`)
+  - `VolunteerShiftHubApplicationTests` (1 full Spring Boot context load against PostgreSQL 16)
+- **Live JAR verification against PostgreSQL 16**: **44/44 checks passed** (empty pages, pagination & ordering, out-of-range page, distinct `cleanup` tag search, by-owner existing/empty/`404`, PATCH `{}`/`[]`/explicit-`null`, PUT duplicate email `409` leaving data unchanged, invalid ID/paging/tag params, malformed JSON/float `ownerId`, `404`/`405`/`415`).
 
 ## Postman Collection
-Import [VolunteerShiftHub_Lab02.postman_collection.json](VolunteerShiftHub_Lab02.postman_collection.json) into Postman (or run with Newman). It includes the full walkthrough, `PUT`/`PATCH` explicit-null checks, tag search cases, owner lookups, and `400`/`404`/`409` error checks.
+Import [VolunteerShiftHub_Lab03.postman_collection.json](VolunteerShiftHub_Lab03.postman_collection.json) into Postman (or Newman). It covers valid CRUD, pagination, tag search, owner lookups, PATCH explicit-null/empty/`[]` cases, and `400`/`404`/`405`/`409`/`415` error checks. (The original [VolunteerShiftHub_Lab02.postman_collection.json](VolunteerShiftHub_Lab02.postman_collection.json) is retained for reference.)
